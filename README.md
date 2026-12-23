@@ -79,6 +79,14 @@ Machine-readable output:
 python3 dns_security_checker.py example.com --json
 ```
 
+### SARIF output
+
+```bash
+python3 dns_security_checker.py example.com --sarif > results.sarif
+```
+
+Emits SARIF 2.1.0 for GitHub code scanning or any SARIF viewer, with one rule per check area (SPF, DMARC, DKIM, MX). High findings map to SARIF level `error`, medium to `warning`, low/info to `note`; exit codes are unchanged.
+
 Use it as a CI gate (fail only on high-severity findings):
 
 ```bash
@@ -148,7 +156,7 @@ move. Good discussion points:
 ## Tests
 
 ```bash
-python3 tests/run_tests.py   # 19 tests, no network access needed
+python3 tests/run_tests.py   # 24 tests, no network access needed
 ```
 
 DNS answers in the tests are faked, so the suite runs offline. (pytest
