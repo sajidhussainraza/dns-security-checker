@@ -1,5 +1,7 @@
 # DNS Security Checker
 
+![Actual terminal run against gmail.com: score 80/100, grade B, two medium findings](assets/demo.png)
+
 A small, dependency-free Python CLI that audits a domain's email
 authentication posture: SPF, DKIM, DMARC and MX records. It grades the
 domain A-F and explains each finding in plain language, so students and
@@ -29,6 +31,22 @@ Findings are graded by severity:
 
 Score starts at 100 and deducts 25 / 10 / 3 per high / medium / low
 finding: 90+ is A, 75+ B, 60+ C, 40+ D, below that F.
+
+## Framework mapping
+
+This is a network and email-authentication tool, not an LLM tool, so it
+deliberately carries no OWASP LLM Top 10 or MITRE ATLAS mapping. The
+checks map to the standards that define them:
+
+| Check | Standard |
+| --- | --- |
+| SPF | RFC 7208 (Sender Policy Framework) |
+| DKIM | RFC 6376 (DomainKeys Identified Mail) |
+| DMARC | RFC 7489 (Domain-based Message Authentication) |
+| MX | RFC 5321 mail routing; multiple hosts for resilience |
+
+Weak or missing records are what let an attacker spoof mail from your
+domain, so the grade is a direct measure of that exposure.
 
 ## Install
 
