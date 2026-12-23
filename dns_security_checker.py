@@ -17,6 +17,7 @@ Exit codes: 0 = no findings at/above --fail-on, 1 = findings found,
 
 import argparse
 import base64
+import hashlib
 import json
 import random
 import re
@@ -409,8 +410,12 @@ def run_check(domain, resolver=DEFAULT_RESOLVER, selector=None):
     dmarc_findings, dmarc = check_dmarc([r["data"] for r in dmarc_txt])
     dkim_findings, dkim = check_dkim(domain, resolver, selector)
     mx_findings, mx = check_mx(mx_records, a_records)
-    findings = spf_findings + dmarc_findings + dkim_findings + mx_findings
-    findings.sort(key=lambda f: SEVERITY_ORDER[f[0]], reverse=True)
+    tagged = ([("spf", s, m) for s, m in spf_findings]
+              + [("dmarc", s, m) for s, m in dmarc_findings]
+              + [("dkim", s, m) for s, m in dkim_findings]
+              + [("mx", s, m) for s, m in mx_findings])
+    tagged.sort(key=lambda f: SEVERITY_ORDER[f[1]], reverse=True)
+    findings = [(s, m) for _check, s, m in tagged]
 
     score, letter = grade(findings)
     return {
@@ -421,7 +426,79 @@ def run_check(domain, resolver=DEFAULT_RESOLVER, selector=None):
         "dmarc": dmarc,
         "dkim": dkim,
         "mx": mx,
-        "findings": [{"severity": s, "message": m} for s, m in findings],
+        "findings": [{"check": c, "severity": s, "message": m}
+                     for c, s, m in tagged],
+    }
+
+
+SARIF_LEVELS = {"high": "error", "medium": "warning",
+                "low": "note", "info": "note"}
+SARIF_SECURITY_SEVERITY = {"high": "7.0", "medium": "5.0",
+                           "low": "3.0", "info": "1.0"}
+SARIF_CHECKS = {
+    "spf": "SPF record finding",
+    "dmarc": "DMARC record finding",
+    "dkim": "DKIM record finding",
+    "mx": "MX record finding",
+}
+
+
+def build_sarif(result):
+    """SARIF 2.1.0 log for GitHub code scanning / SARIF viewers."""
+    uri = "dns://" + result["domain"]
+    worst = {}
+    for finding in result["findings"]:
+        check = finding.get("check", "dns")
+        if SEVERITY_ORDER[finding["severity"]] > SEVERITY_ORDER.get(
+                worst.get(check, "info"), 0):
+            worst[check] = finding["severity"]
+    rules = [{
+        "id": "dns-" + check, "name": "dns-" + check,
+        "shortDescription": {"text": title},
+        "fullDescription": {"text": title + " for " + result["domain"]},
+        "help": {"text": "Fix the %s configuration for %s; see the finding "
+                         "message for the specific issue."
+                         % (check.upper(), result["domain"])},
+        "defaultConfiguration": {
+            "level": SARIF_LEVELS[worst.get(check, "info")]},
+        "properties": {
+            "security-severity": SARIF_SECURITY_SEVERITY[
+                worst.get(check, "info")],
+            "tags": ["security"],
+        },
+    } for check, title in SARIF_CHECKS.items()]
+    results = []
+    for finding in result["findings"]:
+        check = finding.get("check", "dns")
+        rule_id = "dns-" + check
+        fingerprint = hashlib.sha256(
+            ("%s|%s|%s" % (rule_id, uri, finding["message"])).encode()
+        ).hexdigest()
+        results.append({
+            "ruleId": rule_id,
+            "level": SARIF_LEVELS[finding["severity"]],
+            "message": {"text": finding["message"]},
+            "locations": [{"physicalLocation": {
+                "artifactLocation": {"uri": uri}}}],
+            "partialFingerprints": {"finding/v1": fingerprint},
+            "properties": {"check": check,
+                           "severity": finding["severity"]},
+        })
+    return {
+        "version": "2.1.0",
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "runs": [{
+            "tool": {"driver": {
+                "name": "dns-security-checker",
+                "informationUri": "https://github.com/sajidhussainraza/"
+                                  "dns-security-checker",
+                "rules": rules,
+            }},
+            "results": results,
+            "properties": {"domain": result["domain"],
+                           "score": result["score"],
+                           "grade": result["grade"]},
+        }],
     }
 
 
@@ -462,8 +539,11 @@ def main(argv=None):
                         help="DNS resolver to query (default %(default)s)")
     parser.add_argument("--selector",
                         help="DKIM selector to check instead of common ones")
-    parser.add_argument("--json", action="store_true",
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true",
                         help="print machine-readable JSON instead of a report")
+    output.add_argument("--sarif", action="store_true",
+                        help="print SARIF 2.1.0 instead of a report")
     parser.add_argument("--fail-on", default="high",
                         choices=list(SEVERITY_ORDER),
                         help="fail when a finding of this severity or "
@@ -477,7 +557,9 @@ def main(argv=None):
         print("Error: %s" % exc, file=sys.stderr)
         return 2
 
-    if args.json:
+    if args.sarif:
+        print(json.dumps(build_sarif(result), indent=2))
+    elif args.json:
         print(json.dumps(result, indent=2))
     else:
         print_report(result)
