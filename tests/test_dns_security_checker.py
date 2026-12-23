@@ -2,6 +2,9 @@
 (or python3 -m unittest discover -s tests -v). No network access needed:
 DNS answers are faked by monkeypatching dns_query."""
 
+import contextlib
+import io
+import json
 import sys
 from pathlib import Path
 
@@ -203,3 +206,77 @@ def test_parse_dig_output_mx():
     assert out[0]["data"] == {"preference": 5,
                               "exchange": "gmail-smtp-in.l.google.com"}
     assert out[1]["data"]["preference"] == 10
+
+
+# ---------------------------------------------------------------------------
+# SARIF output
+# ---------------------------------------------------------------------------
+
+def _sarif_result(findings):
+    return {"domain": "example.com", "score": 50, "grade": "D",
+            "spf": {}, "dmarc": {}, "dkim": {}, "mx": {},
+            "findings": findings}
+
+
+def test_sarif_structure_and_rule_refs():
+    result = _sarif_result([
+        {"check": "spf", "severity": "high", "message": "No SPF record."},
+        {"check": "dmarc", "severity": "medium", "message": "p=none."},
+    ])
+    doc = dsc.build_sarif(result)
+    assert doc["version"] == "2.1.0"
+    assert "sarif-2.1.0" in doc["$schema"]
+    run = doc["runs"][0]
+    assert run["tool"]["driver"]["name"] == "dns-security-checker"
+    rule_ids = {r["id"] for r in run["tool"]["driver"]["rules"]}
+    assert rule_ids == {"dns-spf", "dns-dmarc", "dns-dkim", "dns-mx"}
+    for entry in run["results"]:
+        assert entry["ruleId"] in rule_ids
+        loc = entry["locations"][0]["physicalLocation"]
+        assert loc["artifactLocation"]["uri"] == "dns://example.com"
+    assert run["properties"]["grade"] == "D"
+
+
+def test_sarif_level_mapping():
+    result = _sarif_result([
+        {"check": "spf", "severity": "high", "message": "a"},
+        {"check": "dmarc", "severity": "medium", "message": "b"},
+        {"check": "dkim", "severity": "low", "message": "c"},
+        {"check": "mx", "severity": "info", "message": "d"},
+    ])
+    levels = [r["level"] for r in dsc.build_sarif(result)["runs"][0]["results"]]
+    assert levels == ["error", "warning", "note", "note"]
+
+
+def test_sarif_clean_domain_has_no_results():
+    run = dsc.build_sarif(_sarif_result([]))["runs"][0]
+    assert run["results"] == []
+    assert len(run["tool"]["driver"]["rules"]) == 4
+
+
+def test_sarif_fingerprints_stable():
+    result = _sarif_result([
+        {"check": "spf", "severity": "high", "message": "No SPF record."}])
+    first = dsc.build_sarif(result)["runs"][0]["results"]
+    second = dsc.build_sarif(result)["runs"][0]["results"]
+    assert [r["partialFingerprints"] for r in first] == \
+        [r["partialFingerprints"] for r in second]
+
+
+def test_cli_sarif_exit_code_unchanged(monkeypatch):
+    broken = _sarif_result([
+        {"check": "spf", "severity": "high", "message": "No SPF record."}])
+    monkeypatch.setattr(dsc, "run_check",
+                        lambda domain, resolver=None, selector=None: broken)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = dsc.main(["example.com", "--sarif"])
+    assert code == 1  # default --fail-on high
+    doc = json.loads(out.getvalue())
+    assert doc["version"] == "2.1.0"
+    assert doc["runs"][0]["results"][0]["level"] == "error"
+    monkeypatch.setattr(dsc, "run_check",
+                        lambda domain, resolver=None, selector=None:
+                        _sarif_result([]))
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert dsc.main(["example.com", "--sarif"]) == 0
