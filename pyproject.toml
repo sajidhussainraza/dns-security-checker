@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dns-security-checker"
+version = "1.0.0"
+description = "Audit a domain's SPF, DKIM, DMARC and MX records and grade it A-F."
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+authors = [{ name = "Sajid Hussain Raza" }]
+dependencies = []
+
+[project.scripts]
+dns-security-checker = "dns_security_checker:main"
+
+[project.urls]
+Homepage = "https://github.com/sajidhussainraza/dns-security-checker"
+
+[tool.setuptools]
+py-modules = ["dns_security_checker"]

@@ -1,0 +1,24 @@
+Fixed example (illustrative records for example.com, not a live domain)
+======================================================================
+
+The vulnerable-records.txt domain after remediation grades 100/100 (A)
+with no findings:
+
+  example.com.            TXT  "v=spf1 include:_spf.example.net -all"
+  _dmarc.example.com.     TXT  "v=DMARC1; p=reject; rua=mailto:dmarc@example.com; pct=100"
+  default._domainkey.example.com.   TXT  "v=DKIM1; k=rsa; p=<2048-bit public key>"
+  example.com.            MX   10 mail1.example.com.
+  example.com.            MX   20 mail2.example.com.
+  example.com.            A    192.0.2.10
+
+What changed:
+  - SPF ends in -all, so unauthorised senders are rejected, and the
+    single include stays far under the 10-DNS-lookup limit.
+  - DMARC is p=reject at pct=100, with rua= reporting so spoofing
+    attempts are visible.
+  - A 2048-bit DKIM key is published under the default selector.
+  - Two MX hosts remove the single point of failure for inbound mail.
+
+Roll out in stages on a real domain: start DMARC at p=none with rua=
+reporting, fix alignment, move to p=quarantine, then p=reject; switch
+SPF from ~all to -all only once every legitimate sender is listed.

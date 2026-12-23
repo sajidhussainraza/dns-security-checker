@@ -1,0 +1,25 @@
+Vulnerable example (illustrative records for example.com, not a live domain)
+===========================================================================
+
+Publish records like these and the checker grades the domain 46/100 (D):
+
+  example.com.            TXT  "v=spf1 +all"
+  _dmarc.example.com.     TXT  "v=DMARC1; p=none; pct=50"
+  default._domainkey.example.com.   (no DKIM record published)
+  example.com.            MX   10 mail.example.com.
+  example.com.            A    192.0.2.10
+
+Expected findings (6), exactly as the checker reports them for these
+records (DKIM line shortened: the live message lists the selectors tried):
+
+  [HIGH] SPF ends in +all: it authorises every sender on the internet. Use -all.
+  [MEDIUM] DMARC policy is p=none (monitor only): spoofed mail is still delivered. Move to quarantine, then reject.
+  [MEDIUM] No DKIM key found under common selectors. Publish a DKIM key (or re-run with --selector <name>).
+  [LOW] DMARC applies to only 50% of mail (pct=50).
+  [LOW] DMARC has no rua= reporting address, so abuse is invisible.
+  [LOW] Only one MX host (mail.example.com): a single point of failure for inbound mail.
+
+Why it matters: +all authorises anyone to send as the domain, p=none
+tells receivers to deliver spoofed mail anyway, and without DKIM there
+is no cryptographic signature to fall back on. See fixed-records.txt
+for the same domain after remediation.

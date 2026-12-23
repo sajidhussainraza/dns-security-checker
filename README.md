@@ -1,5 +1,7 @@
 # DNS Security Checker
 
+> Safe use: scan only systems you own or have permission to test.
+
 ![Actual terminal run against gmail.com: score 80/100, grade B, two medium findings](assets/demo.png)
 
 A small, dependency-free Python CLI that audits a domain's email
@@ -116,6 +118,15 @@ Findings (2):
   [MEDIUM] SPF ends in ~all (softfail) via redirect to _spf.google.com. Use -all for strict enforcement once mail flow is verified.
   [MEDIUM] DMARC policy is p=none (monitor only): spoofed mail is still delivered. Move to quarantine, then reject.
 ```
+
+### Vulnerable vs fixed records
+
+[`examples/vulnerable-records.txt`](examples/vulnerable-records.txt) shows
+a spoofable setup (`+all` SPF, `p=none` DMARC at `pct=50`, no DKIM, one
+MX host) grading 46/100 (D) with six findings, and
+[`examples/fixed-records.txt`](examples/fixed-records.txt) shows the same
+domain after remediation grading 100/100 (A) with no findings, including
+the staged rollout order for a real domain.
 
 SPF `redirect=` targets are followed for the `-all`/`~all` check, so a
 domain that redirects its SPF (like gmail.com) is judged on the record
